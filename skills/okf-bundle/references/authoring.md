@@ -31,6 +31,11 @@ a `house:from`-pinned table is worth twenty mirrors.
 Skip a `references/` directory unless something genuinely needs it. If a document
 would be 90% overlap with an existing one, the two are one document.
 
+To retire a document, keep the file with `status: deprecated` and set
+`superseded_by` to the concept that replaces it. Do not delete a concept that
+links or stored references point at: a deprecated stub at the old path keeps
+them working.
+
 ## Write from the code
 
 Read the source and describe what it does. Do not paraphrase the README, and do
@@ -144,8 +149,9 @@ better than guessing.
 
 ## Order of work
 
-1. Skeleton: root `index.md` with `okf_version`, `log.md`, one index per
-   directory, and **one** real concept.
+1. Skeleton: root `index.md` with `okf_version: "0.3"` and, when the bundle has
+   them, `title`, `description` and `license`; `log.md`; one index per
+   directory; and **one** real concept.
 2. Wire the gate and put it in CI. Everything after this is born validated.
 3. The contract other documents point at, then the conventions document.
 4. The concepts with in-repo evidence.

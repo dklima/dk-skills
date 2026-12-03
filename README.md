@@ -54,15 +54,16 @@ python3 ~/.agents/skills/okf-bundle/scripts/okf_validate.py --self-test
 
 ### `okf-bundle`
 
-Builds an [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format)
-v0.2 bundle for a codebase (markdown with YAML frontmatter, versioned next to
+Builds an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
+v0.3 bundle for a codebase (markdown with YAML frontmatter, versioned next to
 the code) and wires a gate that fails the build when the two drift apart.
 
 The format is the easy half. The gate is the point:
 
 - a block that copies names out of the code is pinned to the file it came from,
   so a rename in the source breaks the document that describes it;
-- every relative link has to resolve;
+- every link has to resolve, whether written from the file's directory or from
+  the bundle root;
 - an author cannot sign off their own document, so "human-reviewed" always means
   two people;
 - a re-read date that passes fails the build until somebody else reads it.
@@ -71,7 +72,7 @@ Every rule also states what it does **not** prove. A green build that implies
 "reviewed and correct" is worse than no build, because it stops people looking.
 
 The validator is language-agnostic and ships with a `--self-test` that breaks a
-bundle 18 ways and confirms each break is caught, plus 6 pieces of legitimate
+bundle 21 ways and confirms each break is caught, plus 9 pieces of legitimate
 but awkward markdown that must stay green. That second half matters as much as
 the first: a gate that fails on correct input gets deleted.
 
@@ -87,7 +88,7 @@ front:
 
 | File | Covers |
 |---|---|
-| `references/spec-v0.2.md` | The format itself. |
+| `references/spec-v0.3.md` | The format itself. |
 | `references/authoring.md` | What goes in each file, and in what order. |
 | `references/conventions.md` | Actors, naming, link style. |
 | `references/gate-traps.md` | The ways a gate goes green while checking nothing. Read this before porting the rules to Go, Node or Rust. |
@@ -163,7 +164,7 @@ skills/okf-bundle/
   The gate is wired at step 3, before any prose gets written.
 - **Asked to change or port the validator?** Read `references/gate-traps.md`
   first. It is the list of ways a gate reports success while checking nothing.
-- **Before you report a green run**, run `--self-test`. It breaks a scaffold 18
+- **Before you report a green run**, run `--self-test`. It breaks a scaffold 21
   ways and tells you which breaks were caught.
 - **Read the output, not the exit code alone.** Exit 0 is clean, 1 is findings,
   2 is bad usage. Findings print one per line, grouped by half:

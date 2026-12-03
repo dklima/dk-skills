@@ -1,13 +1,15 @@
 ---
 name: okf-bundle
-description: Build a versioned Open Knowledge Format (OKF) v0.2 knowledge bundle for a codebase - markdown with YAML frontmatter, plus a CI gate that fails when the documents drift from the code they describe. Use when the user asks to implement OKF, create an okf bundle, add a knowledge/ directory, put project knowledge under version control, document a service so a fresh clone carries its context, model live resources or API operations as Attested Computations, or write documentation that cannot silently rot. Also use when validating, extending or porting an existing OKF bundle or its conformance gate.
+description: Build a versioned Open Knowledge Format (OKF) v0.3 knowledge bundle for a codebase - markdown with YAML frontmatter, plus a CI gate that fails when the documents drift from the code they describe. Use when the user asks to implement OKF, create an okf bundle, add a knowledge/ directory, put project knowledge under version control, document a service so a fresh clone carries its context, model live resources or API operations as Attested Computations, or write documentation that cannot silently rot. Also use when validating, extending or porting an existing OKF bundle or its conformance gate.
 ---
 
 # OKF bundles
 
-OKF v0.2 is a **file format**, not a service: a directory of markdown files with
+OKF v0.3 is a **file format**, not a service: a directory of markdown files with
 YAML frontmatter. No runtime, no endpoint, no build step. The upstream tooling is
-Python-only and none of it is needed.
+Python-only and none of it is needed. v0.3 lives at
+`open-knowledge-format/open-knowledge-format`; the older Google repository is
+deprecated at v0.2.
 
 The value is not the format. It is that a bundle can be **mechanically checked
 against the code it describes**, so documentation fails the build instead of
@@ -81,7 +83,7 @@ still reported "caught".
 scripts/okf_validate.py --self-test
 ```
 
-This scaffolds a bundle, applies 18 breakages and 6 pieces of legitimate-but-
+This scaffolds a bundle, applies 21 breakages and 9 pieces of legitimate-but-
 tricky markdown, and reports any breakage that slipped through or any valid
 construct that tripped the gate. Run it after any change to the validator.
 
@@ -121,7 +123,7 @@ It reports two halves separately, and the split is deliberate:
 
 ## Reference material
 
-- `references/spec-v0.2.md` - the format: frontmatter families, reserved files,
+- `references/spec-v0.3.md` - the format: frontmatter families, reserved files,
   Attested Computation, trust tiers, link rules. Read before writing frontmatter.
 - `references/conventions.md` - the local rules that make a bundle hold up, each
   with its reason. Read at step 1; the actor and freshness rules are decisions

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Validate an Open Knowledge Format v0.2 bundle.
+"""Validate an Open Knowledge Format v0.3 bundle.
 
 Two independent halves, reported separately:
 
-  CONFORMANCE  what the OKF v0.2 spec requires of a producer. Never rejects a
+  CONFORMANCE  what the OKF v0.3 spec requires of a producer. Never rejects a
                bundle for the things the spec tells CONSUMERS to tolerate:
-               unknown types, unknown keys, absent optional fields.
+               unknown types, unknown keys, absent optional fields, and .md
+               files that are not concepts.
   HOUSE        stricter local rules. A producer may check its own bundle harder
                than a consumer must; that is what makes it a gate.
 
@@ -43,6 +44,8 @@ FOOTNOTE_DEF = re.compile(r"(?m)^\[\^([^\]]+)\]:")
 HOUSE_FROM = re.compile(r"^[ \t]*<!--[ \t]*house:from[ \t]+(\S+)[ \t]*-->[ \t]*$")
 LITERAL = re.compile(r"`([^`\n]+)`")
 DATE_HEAD = re.compile(r"(?m)^## (\d\S*)(.*)$")
+DATE_ONLY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+ATX_RE = re.compile(r"^(?: {0,3})(#{1,6})[ \t]+(.+?)[ \t]*$")
 SLASH_LANGS = {".go", ".js", ".ts", ".tsx", ".jsx", ".java", ".c", ".h", ".cc",
                ".cpp", ".rs", ".cs", ".swift", ".kt", ".scala", ".php"}
 HASH_LANGS = {".py", ".rb", ".sh", ".bash", ".yaml", ".yml", ".toml", ".tf", ".pl"}
@@ -176,9 +179,15 @@ def as_stamp(v):
 
 
 def parse_instant(s: str):
+    """A date-time or a date-only value. OKF v0.3 gives a date-only value the
+    fixed meaning of the start of that day in UTC (§5), so it parses here
+    rather than silently reading as fresh everywhere."""
     if s is None:
         return None
     try:
+        if DATE_ONLY_RE.fullmatch(s):
+            return dt.datetime.combine(dt.date.fromisoformat(s), dt.time(),
+                                       dt.timezone.utc)
         return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
         return None
@@ -252,8 +261,11 @@ def load(bundle: str, out: list[Finding]) -> list[Doc]:
     if not os.path.isdir(bundle):
         sys.exit(f"okf_validate: bundle {bundle!r} is not a readable directory")
     docs = []
-    for root, _, files in os.walk(bundle):
+    for root, dirs, files in os.walk(bundle):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for f in sorted(files):
+            if f.startswith("."):
+                continue  # dot paths are not part of the bundle (§3.2)
             p = os.path.join(root, f)
             rel = os.path.relpath(p, bundle).replace(os.sep, "/")
             if f.endswith(".json"):
@@ -280,10 +292,9 @@ def check_conformance(docs: list[Doc], out: list[Finding]) -> None:
         if d.reserved:
             if d.has_front and not d.is_root_index:
                 add(d, "a reserved file must not carry frontmatter")
-            elif d.has_front:
-                for k in d.front:
-                    if k != "okf_version":
-                        add(d, f"the root index may only carry `okf_version`, found {k!r}")
+            elif d.has_front and "okf_version" in d.front \
+                    and not isinstance(d.front["okf_version"], str):
+                add(d, "`okf_version` must be a quoted string")
             if os.path.basename(d.rel) == "log.md":
                 heads = DATE_HEAD.findall(d.prose)
                 if not heads:
@@ -293,24 +304,32 @@ def check_conformance(docs: list[Doc], out: list[Finding]) -> None:
                         add(d, f"date heading {(date + tail).strip()!r} must be exactly YYYY-MM-DD")
             continue
 
-        if not d.has_front:
-            add(d, "concept has no YAML frontmatter")
-            continue
         if not d.typ():
-            add(d, "frontmatter has no non-empty `type`")
+            # A .md without a non-empty `type` is not a concept (§3.2), so this
+            # is not a conformance failure. HOUSE reports it instead.
+            continue
 
         if d.typ() == "Attested Computation":
             if not d.s("runtime").strip():
                 add(d, "an Attested Computation needs a non-empty `runtime`")
+            if "parameters" in d.front:
+                params = d.maps("parameters")
+                if params is None:
+                    add(d, "`parameters` is present but is not a mapping or list of mappings")
+                else:
+                    for i, p in enumerate(params):
+                        for k in ("name", "type"):
+                            if not str(p.get(k, "")).strip():
+                                add(d, f"parameters[{i}] has no `{k}`")
             comp = d.front.get("computation")
             if isinstance(comp, str) and comp.strip():
                 pass
             elif comp is not None:
                 add(d, "`computation` is present but not a non-empty string")
             else:
-                sec = section(d.prose, "# Computation")
+                sec = atx_section(d.prose, "Computation")
                 if sec is None or not re.search(r"(?m)^[ \t]*(```|~~~)", sec):
-                    add(d, "no `computation` path and no fenced block under `# Computation`")
+                    add(d, "no `computation` path and no fenced block under `Computation`")
 
         for key in ("sources", "verified"):
             if key in d.front and d.maps(key) is None:
@@ -343,14 +362,17 @@ def check_conformance(docs: list[Doc], out: list[Finding]) -> None:
 def check_house(docs: list[Doc], bundle: str, out: list[Finding],
                 freshness: bool, now: dt.datetime) -> None:
     add = lambda d, m: out.append(Finding("HOUSE", d.rel, m))
+    old = declares_old_version(docs)
     for d in docs:
+        if not d.reserved and not d.typ():
+            add(d, "no non-empty `type`: this .md file is not a concept")
         if not d.fences_balanced:
             # This is the one input that can blind the whole validator: every
             # later line is treated as code and stops being scanned.
             add(d, "a fenced block is opened and never closed")
 
         for target in link_targets(d):
-            if not os.path.exists(os.path.join(d.dir, target)):
+            if not resolves(d, bundle, target, old):
                 add(d, f"reference {target!r} does not resolve (from {os.path.relpath(d.dir)})")
 
         defs = {m[0].strip().lower() for m in REF_DEF.findall(d.prose)}
@@ -485,8 +507,8 @@ def parse_date(s: str):
 def section(prose: str, heading: str):
     """Body of a top-level heading, ending at the next one.
 
-    Bounded on purpose: an unbounded search would accept a fenced block living
-    under a later section, so an empty `# Computation` would pass.
+    Bounded on purpose: an unbounded search would count the next section as
+    this one, so an empty `# Attestation` would pass.
     """
     m = re.search(r"(?m)^" + re.escape(heading) + r"[ \t]*$", prose)
     if not m:
@@ -496,31 +518,85 @@ def section(prose: str, heading: str):
     return rest[:nxt.start()] if nxt else rest
 
 
+def atx_section(prose: str, name: str):
+    """Body of the section headed `name` at ANY ATX level, ending at the next
+    heading of the same or higher level (§10.3).
+
+    v0.3 accepts a computation under `## Computation`, so an exact `^# ` match
+    would report a correct document as having no computation.
+    """
+    lines = prose.split("\n")
+    start = level = None
+    for i, ln in enumerate(lines):
+        m = ATX_RE.match(ln)
+        if start is None:
+            if m and m.group(2).strip() == name:
+                start, level = i, len(m.group(1))
+            continue
+        if m and len(m.group(1)) <= level:
+            return "\n".join(lines[start + 1:i])
+    return "\n".join(lines[start + 1:]) if start is not None else None
+
+
 def link_targets(d: Doc) -> list[str]:
-    """Every local relative path the document points at.
+    """Every path the document points at, bundle-relative or otherwise.
 
     Scans the fence-stripped prose, so an example that SHOWS markdown is not
     read as markdown. Includes the top-level `resource` key, which is a
-    concept's primary provenance pointer and easy to forget.
+    concept's primary provenance pointer and easy to forget, and every path
+    field the spec defines (§6.2), including `superseded_by`.
     """
     raw = [m for m in INLINE_LINK.findall(d.prose)]
     raw += [m[1] for m in REF_DEF.findall(d.prose)]
     raw.append(d.s("resource"))
+    raw.append(d.s("superseded_by"))
     for s in d.maps("sources") or []:
-        raw.append(str(s.get("resource", "")))
-    ex = d.front.get("executor")
-    if isinstance(ex, dict):
-        raw.append(str(ex.get("resource", "")))
+        res = str(s.get("resource", ""))
+        # whitespace marks a scope descriptor, which is not a path (§6)
+        if " " not in res and "\t" not in res:
+            raw.append(res)
+    comp = d.front.get("computation")
+    if isinstance(comp, str):
+        raw.append(comp)
+    for key in ("executor", "attester"):
+        m = d.front.get(key)
+        if isinstance(m, dict):
+            raw.append(str(m.get("resource", "")))
 
     out = []
     for r in raw:
         r = r.strip().strip("<>")          # angle-bracket destinations are legal
         r = re.split(r"[ \t]", r, maxsplit=1)[0]    # drop a link title
         r = re.split(r"[#?]", r, maxsplit=1)[0]
-        if not r or r.startswith("/") or "://" in r or r.startswith("mailto:"):
+        if not r or "://" in r or r.startswith("mailto:"):
             continue
         out.append(r)
     return out
+
+
+def declares_old_version(docs: list[Doc]) -> bool:
+    """True when the bundle declares OKF 0.2 or earlier, or no version at all.
+    Such a bundle MAY resolve a bare path from the root (§6.2 compatibility)."""
+    root = next((d for d in docs if d.is_root_index), None)
+    ver = root.front.get("okf_version") if root else None
+    if not isinstance(ver, str) or not ver.strip():
+        return True
+    try:
+        major, minor = (int(x) for x in ver.strip().split(".", 1))
+    except ValueError:
+        return False  # a version it cannot read is not an old version
+    return (major, minor) < (0, 3)
+
+
+def resolves(d: Doc, bundle: str, target: str, old: bool) -> bool:
+    """Resolve a link or path field the way OKF v0.3 §6 tells: a leading `/`
+    goes from the bundle root, anything else from the file's own directory.
+    A bundle declaring 0.2 or earlier, or none, may also try the root."""
+    if target.startswith("/"):
+        return os.path.exists(os.path.join(bundle, target.lstrip("/")))
+    if os.path.exists(os.path.join(d.dir, target)):
+        return True
+    return old and os.path.exists(os.path.join(bundle, target))
 
 
 def house_from_blocks(d: Doc):
@@ -551,7 +627,7 @@ def house_from_blocks(d: Doc):
 # ------------------------------------------------------------------ scaffold
 
 SCAFFOLD = {
-    "index.md": '---\nokf_version: "0.2"\n---\n\n# Knowledge\n\nWhat this bundle covers.\n\n'
+    "index.md": '---\nokf_version: "0.3"\n---\n\n# Knowledge\n\nWhat this bundle covers.\n\n'
                 "## Architecture\n\n* [Example concept](architecture/example.md) - replace me.\n",
     "log.md": "# Update Log\n\n## {today}\n\n* **Initialization**: bundle created.\n",
     "architecture/index.md": "# Architecture\n\n* [Example concept](example.md) - replace me.\n",
@@ -588,7 +664,10 @@ MUTATIONS = [
     ("broken markdown link", "index.md", lambda s: s.replace("architecture/example.md", "nope.md")),
     ("broken sources resource", "architecture/example.md", lambda s: s.replace("resource: ../index.md", "resource: ../nope.md")),
     ("frontmatter on a subdirectory index", "architecture/index.md", lambda s: "---\ntype: X\n---\n\n" + s),
-    ("extra key on the root index", "index.md", lambda s: s.replace('okf_version: "0.2"', 'okf_version: "0.2"\ntitle: nope')),
+    ("unquoted okf_version", "index.md", lambda s: s.replace('okf_version: "0.3"', "okf_version: 0.3")),
+    ("broken bundle-root link", "index.md", lambda s: s.replace("(architecture/example.md)", "(/nope.md)")),
+    ("expired date-only stale_after", "architecture/example.md", lambda s: s.replace("tags: [example]", "tags: [example]\nstale_after: 2000-01-01")),
+    ("Attested Computation parameter without a type", "architecture/example.md", lambda s: s.replace("type: Architecture Note", "type: Attested Computation\nruntime: python\nparameters:\n  - { name: year }\nstale_after: 2099-01-01T00:00:00Z") + "\n## Computation\n\n```sql\nSELECT 1\n```\n\n# Attestation\n\nNo attester.\n"),
     ("footnote without a source id", "architecture/example.md", lambda s: s.replace("[^example-source]", "[^nosuch]")),
     ("self-verification", "architecture/example.md", lambda s: s.replace("sources:", "verified: { by: human:you@example.com, at: 2099-01-01T00:00:00Z }\nsources:")),
     ("case-and-space self-verification", "architecture/example.md", lambda s: s.replace("sources:", 'verified: { by: "human: YOU@example.com", at: 2099-01-01T00:00:00Z }\nsources:')),
@@ -614,6 +693,9 @@ TOLERATED = [
     ("angle-bracket link target", "index.md",
      lambda s: s.replace("(architecture/example.md)", "(<architecture/example.md>)")),
     ("non-date heading in the log", "log.md", lambda s: s + "\n## Notes\n\nplain section\n"),
+    ("metadata on the root index", "index.md", lambda s: s.replace('okf_version: "0.3"', 'okf_version: "0.3"\ntitle: Knowledge\ndescription: One sentence.\nlicense: MIT')),
+    ("date-only stale_after", "architecture/example.md", lambda s: s.replace("tags: [example]", "tags: [example]\nstale_after: 2099-01-01")),
+    ("computation under a sub-heading", "architecture/example.md", lambda s: s.replace("type: Architecture Note", "type: Attested Computation\nruntime: python\nparameters:\n  - { name: year, type: integer }\nstale_after: 2099-01-01T00:00:00Z") + "\n## Computation\n\n```sql\nSELECT 1\n```\n\n# Attestation\n\nNo attester.\n"),
     ("unknown type and unknown keys", "architecture/example.md",
      lambda s: s.replace("type: Architecture Note", "type: Something Nobody Registered\nwidget: 3")),
 ]
@@ -653,7 +735,10 @@ def self_test() -> int:
             work = os.path.join(tmp, "w")
             shutil.rmtree(work, ignore_errors=True)
             shutil.copytree(base, work)
-            apply_mutation(os.path.join(work, rel), mutate)
+            if not apply_mutation(os.path.join(work, rel), mutate):
+                print(f"STALE ANCHOR  {name}")
+                failures += 1
+                continue
             found = run(work, True, True)
             if found:
                 print(f"FALSE-POSITIVE  {name}")
@@ -668,11 +753,14 @@ def self_test() -> int:
     return 1 if failures else 0
 
 
-def apply_mutation(path: str, mutate) -> None:
+def apply_mutation(path: str, mutate) -> bool:
     """Read fully, then write. Opening for write first truncates the file before
-    the read is evaluated, which silently turns every mutation into a no-op."""
+    the read is evaluated, which silently turns every mutation into a no-op.
+    Returns whether the text changed, so a stale anchor cannot pass as green."""
     text = open(path, encoding="utf-8").read()
-    open(path, "w", encoding="utf-8").write(mutate(text))
+    mutated = mutate(text)
+    open(path, "w", encoding="utf-8").write(mutated)
+    return mutated != text
 
 
 def scaffold_quiet(dest: str) -> None:

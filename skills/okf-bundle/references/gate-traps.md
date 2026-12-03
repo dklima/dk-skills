@@ -44,6 +44,11 @@ def as_stamp(v):
 
 The same applies to `yes`/`no`/`on`/`off` (booleans), `1.0` (float) and `null`.
 
+OKF v0.3 also accepts a date-only timestamp, with the fixed meaning of the start
+of that day in UTC. The accessor that parses instants must give it that meaning.
+Without it the instant comes back as `None`: the gate here reports the value,
+but every comparison that depends on it silently does not happen.
+
 ## Silently dropped entries
 
 A `sources` list whose entry holds one non-string key decodes as `{1: ...}`.
@@ -109,12 +114,14 @@ re.search(r"(?<![A-Za-z0-9_])" + re.escape(lit) + r"(?![A-Za-z0-9_])", text)
 
 Two rules need a section body, and both are wrong when unbounded:
 
-- "Is there a fenced block under `# Computation`": an unbounded search finds a
-  fence under a *later* heading, so an empty section passes.
+- "Is there a fenced block in the `Computation` section": the heading can sit
+  at any ATX level, so the search cannot assume `#`, and an unbounded search
+  finds a fence under a *later* heading.
 - "Is `# Attestation` non-empty": measuring to end of file counts the next
   section's text as this section's content.
 
-Take the text from the heading to the **next top-level heading**.
+Take the text from the heading to the **next heading of the same level or
+higher**. That covers `Computation` at any level; `Attestation` is always `#`.
 
 Related: testing only that a backtick run appears somewhere in the section
 accepts prose that merely mentions one. Require a fence at the start of a line.

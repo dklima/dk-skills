@@ -1,6 +1,6 @@
 # House conventions
 
-Local rules on top of OKF v0.2. Each one exists because the bundle is worse
+Local rules on top of OKF v0.3. Each one exists because the bundle is worse
 without it. The reasons matter more than the rules: a project may decide
 differently, but it should decide knowingly.
 
@@ -64,15 +64,21 @@ warning **with that evidence in hand**, not pre-emptively.
 
 ## Links are relative
 
-The spec recommends bundle-relative `/...` paths, but GitHub resolves a leading
-`/` against the site root, not the bundle. For the usual audience (developers
-reading in an editor and on GitHub) relative paths work in both, and one rule
-then covers intra-bundle links and links out to source.
+OKF v0.3 accepts both forms and recommends neither, so the choice is ours.
+GitHub resolves a leading `/` against the site root, not the bundle, and a
+bundle is often a subdirectory of a larger repository. For the usual audience
+(developers reading in an editor and on GitHub) relative paths work in both, and
+one rule covers intra-bundle links and links out to source.
 
-**Resolution rule, stated once:** every relative path resolves against the
-directory of the file containing it, never against the bundle root. That is what
-makes `../../internal/store/mongo.go` correct in `knowledge/api/x.md` and wrong
-if copied to the root.
+**Resolution rule, stated once:** every path resolves against the directory of
+the file containing it, never against the bundle root. That is what makes
+`../../internal/store/mongo.go` correct in `knowledge/api/x.md` and wrong if
+copied to the root. This is now the spec's rule for a path without a leading
+`/` (v0.3 §6), so the convention and the format agree.
+
+A bundle that declares `okf_version` 0.2 or earlier, or declares no version,
+may still resolve a bare path from the root. That fallback is for reading old
+bundles; the gate accepts it there and rejects it in a v0.3 bundle.
 
 Links that leave the bundle break tarball distribution. That is a real cost;
 take it deliberately, and record the decision in the root `index.md` so the next
