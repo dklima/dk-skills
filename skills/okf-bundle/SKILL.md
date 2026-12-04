@@ -83,7 +83,7 @@ still reported "caught".
 scripts/okf_validate.py --self-test
 ```
 
-This scaffolds a bundle, applies 21 breakages and 9 pieces of legitimate-but-
+This scaffolds a bundle, applies 24 breakages and 14 pieces of legitimate-but-
 tricky markdown, and reports any breakage that slipped through or any valid
 construct that tripped the gate. Run it after any change to the validator.
 

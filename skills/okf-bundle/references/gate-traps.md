@@ -45,9 +45,11 @@ def as_stamp(v):
 The same applies to `yes`/`no`/`on`/`off` (booleans), `1.0` (float) and `null`.
 
 OKF v0.3 also accepts a date-only timestamp, with the fixed meaning of the start
-of that day in UTC. The accessor that parses instants must give it that meaning.
-Without it the instant comes back as `None`: the gate here reports the value,
-but every comparison that depends on it silently does not happen.
+of that day in UTC, and calls a date-time without an offset invalid. Python's
+`fromisoformat` returns both as naive datetimes, and comparing a naive instant
+with an aware one raises `TypeError`, so one offset-less `verified[].at`
+crashes the gate. Make a date-only value aware at parse time and reject an
+offset-less date-time there, so it is reported like any other bad timestamp.
 
 ## Silently dropped entries
 

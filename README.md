@@ -72,7 +72,7 @@ Every rule also states what it does **not** prove. A green build that implies
 "reviewed and correct" is worse than no build, because it stops people looking.
 
 The validator is language-agnostic and ships with a `--self-test` that breaks a
-bundle 21 ways and confirms each break is caught, plus 9 pieces of legitimate
+bundle 24 ways and confirms each break is caught, plus 14 pieces of legitimate
 but awkward markdown that must stay green. That second half matters as much as
 the first: a gate that fails on correct input gets deleted.
 
@@ -164,7 +164,7 @@ skills/okf-bundle/
   The gate is wired at step 3, before any prose gets written.
 - **Asked to change or port the validator?** Read `references/gate-traps.md`
   first. It is the list of ways a gate reports success while checking nothing.
-- **Before you report a green run**, run `--self-test`. It breaks a scaffold 21
+- **Before you report a green run**, run `--self-test`. It breaks a scaffold 24
   ways and tells you which breaks were caught.
 - **Read the output, not the exit code alone.** Exit 0 is clean, 1 is findings,
   2 is bad usage. Findings print one per line, grouped by half:
